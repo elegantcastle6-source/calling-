@@ -406,7 +406,7 @@ fun CombinedChatScreen(
                                         if (isOnline) {
                                             CallGreen
                                         } else {
-                                            MaterialTheme.colorScheme.outlineVariant
+                                            com.example.ui.theme.CallRed
                                         }
                                     )
                             )
@@ -428,7 +428,7 @@ fun CombinedChatScreen(
                                 color = if (isOnline) {
                                     CallGreen
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    com.example.ui.theme.CallRed
                                 }
                             )
                         }

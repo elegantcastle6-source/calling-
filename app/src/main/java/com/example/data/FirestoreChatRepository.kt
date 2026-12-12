@@ -276,8 +276,8 @@ class FirestoreChatRepository(
                 "gmail" to trimmedEmail,
                 "avatarColorHex" to assignedColor,
                 "statusMessage" to "Connected via Gmail",
-                "online" to true,
-                "lastSeenText" to "Active now",
+                "online" to false,
+                "lastSeenText" to "Offline",
                 "securityFingerprint" to fingerprint,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -291,8 +291,8 @@ class FirestoreChatRepository(
                     gmail = trimmedEmail,
                     avatarColorHex = assignedColor,
                     statusMessage = "Connected via Gmail",
-                    isOnline = true,
-                    lastSeenText = "Active now",
+                    isOnline = false,
+                    lastSeenText = "Offline",
                     securityFingerprint = fingerprint
                 )
             )
@@ -547,6 +547,123 @@ class FirestoreChatRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, collectionPath)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Permanently deletes one message from the shared room (it disappears for both people).
+     * Who is allowed to do this is decided by firestore.rules.
+     */
+    suspend fun deleteSharedMessage(
+        currentUserId: String,
+        currentUserEmail: String,
+        contactEmail: String,
+        messageId: String
+    ): Result<Unit> {
+        val myEmail = (auth.currentUser?.email ?: currentUserEmail).trim().lowercase()
+        val peerEmail = contactEmail.trim().lowercase()
+        val cleanId = messageId.trim()
+        if (cleanId.isEmpty() || !isValidEmailFormat(myEmail) || !isValidEmailFormat(peerEmail)) {
+            return Result.failure(IllegalArgumentException("Unable to delete this message."))
+        }
+        val chatRoomId = buildChatRoomId(myEmail, peerEmail)
+        val docPath = "chats/$chatRoomId/messages/$cleanId"
+        return try {
+            requireUserId(currentUserId)
+            db.collection("chats")
+                .document(chatRoomId)
+                .collection("messages")
+                .document(cleanId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            if (unwrapFirestoreError(e)?.code ==
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+            ) {
+                Result.failure(IllegalStateException("You are not allowed to delete this message permanently."))
+            } else {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /**
+     * Permanently deletes a whole conversation. Messages written by the current user are always
+     * removed; messages written by the other person are removed only if firestore.rules allow it.
+     * Returns true when the complete conversation is gone.
+     */
+    suspend fun deleteSharedChat(
+        currentUserId: String,
+        currentUserEmail: String,
+        contactEmail: String
+    ): Result<Boolean> {
+        val myEmail = (auth.currentUser?.email ?: currentUserEmail).trim().lowercase()
+        val peerEmail = contactEmail.trim().lowercase()
+        if (!isValidEmailFormat(myEmail) || !isValidEmailFormat(peerEmail)) {
+            return Result.failure(IllegalArgumentException("Unable to delete this chat."))
+        }
+        val chatRoomId = buildChatRoomId(myEmail, peerEmail)
+        val collectionPath = "chats/$chatRoomId/messages"
+        return try {
+            val uid = requireUserId(currentUserId)
+            val snapshot = db.collection("chats")
+                .document(chatRoomId)
+                .collection("messages")
+                .whereArrayContains("participantEmails", myEmail)
+                .get()
+                .await()
+            val (mine, others) = snapshot.documents.partition { it.getString("senderUid") == uid }
+            deleteDocuments(mine)
+            val othersRemoved = if (others.isEmpty()) {
+                true
+            } else {
+                try {
+                    deleteDocuments(others)
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                }
+            }
+            Result.success(othersRemoved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, collectionPath)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun deleteDocuments(docs: List<DocumentSnapshot>) {
+        docs.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
+    }
+
+    /** Removes the contact (the chat row) from the current user's own list. */
+    suspend fun deleteContact(userId: String, contactId: String): Result<Unit> {
+        val path = "users/$userId/contacts/$contactId"
+        return try {
+            requireUserId(userId)
+            db.collection("users")
+                .document(userId)
+                .collection("contacts")
+                .document(contactId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

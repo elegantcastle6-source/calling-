@@ -46,8 +46,8 @@ data class ContactDoc(
     val gmail: String = "",
     val avatarColorHex: Long = 0xFF4F46E5L,
     val statusMessage: String = "Connected via Gmail",
-    val online: Boolean = true,
-    val lastSeenText: String = "Active now",
+    val online: Boolean = false,
+    val lastSeenText: String = "Offline",
     val securityFingerprint: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

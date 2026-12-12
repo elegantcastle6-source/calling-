@@ -13,11 +13,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.CallGreen
+import com.example.ui.theme.CallRed
 
 @Composable
 fun UserAvatar(
@@ -49,16 +52,18 @@ fun UserAvatar(
             )
         }
 
-        if (showOnlineIndicator && isOnline) {
+        if (showOnlineIndicator) {
             val indicatorSize = (size.value * 0.28f).coerceAtLeast(10f).dp
+            val statusDescription = if (isOnline) "Online" else "Offline"
             Box(
                 modifier = Modifier
                     .size(indicatorSize)
                     .align(Alignment.BottomEnd)
                     .offset(x = 1.dp, y = 1.dp)
                     .clip(CircleShape)
-                    .background(CallGreen)
+                    .background(if (isOnline) CallGreen else CallRed)
                     .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                    .semantics { contentDescription = statusDescription }
             )
         }
     }

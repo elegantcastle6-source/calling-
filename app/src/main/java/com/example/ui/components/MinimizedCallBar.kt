@@ -89,6 +89,7 @@ fun MinimizedCallBar(
                     name = callState.contact.name,
                     avatarColorHex = callState.contact.avatarColorHex,
                     size = 38.dp,
+                    isOnline = callState.status == com.example.model.CallStatus.CONNECTED || callState.contact.isOnline,
                     showOnlineIndicator = true
                 )
 

@@ -38,8 +38,8 @@ data class User(
     val avatarUrl: String? = null,
     val avatarColorHex: Long = 0xFF4F46E5,
     val statusMessage: String = "Available for calls",
-    val isOnline: Boolean = true,
-    val lastSeenText: String = "Active now",
+    val isOnline: Boolean = false,
+    val lastSeenText: String = "Offline",
     val securityFingerprint: String = generateSafetyNumbers(gmail)
 ) {
     companion object {

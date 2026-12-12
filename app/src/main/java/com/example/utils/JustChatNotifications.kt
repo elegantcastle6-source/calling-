@@ -20,6 +20,7 @@ import com.example.R
 object JustChatNotifications {
     const val CHANNEL_MESSAGES = "just_chat_messages_high"
     const val CHANNEL_CALLS = "just_chat_calls_high"
+    const val CHANNEL_ACTIVE_CALL = "just_chat_active_call"
     const val EXTRA_CONTACT_EMAIL = "extra_contact_email"
 
     private const val CALL_NOTIFICATION_ID = 9001
@@ -54,8 +55,19 @@ object JustChatNotifications {
             enableVibration(true)
         }
 
+        val activeCallChannel = NotificationChannel(
+            CHANNEL_ACTIVE_CALL,
+            appContext.getString(R.string.notification_channel_active_call_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = appContext.getString(R.string.notification_channel_active_call_desc)
+            setSound(null, null)
+            enableVibration(false)
+        }
+
         manager.createNotificationChannel(messageChannel)
         manager.createNotificationChannel(callChannel)
+        manager.createNotificationChannel(activeCallChannel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {

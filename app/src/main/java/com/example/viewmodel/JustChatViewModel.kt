@@ -10,6 +10,7 @@ import com.example.data.CallInvite
 import com.example.data.CallSignaling
 import com.example.data.DirectoryUser
 import com.example.data.FirestoreChatRepository
+import com.example.data.LocalChatPrefs
 import com.example.data.UserManager
 import com.example.data.UserProfileDoc
 import com.example.data.unwrapFirestoreError
@@ -72,7 +73,8 @@ class JustChatViewModel(
     initialUser: FirebaseUser,
     private val onIncomingMessageAlert: (User, ChatMessage) -> Unit = { _, _ -> },
     private val onIncomingCallAlert: (ActiveCallState) -> Unit = {},
-    private val onCancelCallAlert: () -> Unit = {}
+    private val onCancelCallAlert: () -> Unit = {},
+    private val localChatPrefs: LocalChatPrefs? = null
 ) : ViewModel() {
 
     private val _selectedContact = MutableStateFlow<User?>(null)
@@ -205,7 +207,7 @@ class JustChatViewModel(
             if (contact == null) {
                 flowOf(UiState.Success(emptyList()))
             } else {
-                repository.observeSharedMessages(
+                val baseMessages = repository.observeSharedMessages(
                     currentUserId = currentUserId,
                     currentUserEmail = currentUserEmail(),
                     contactEmail = contact.gmail
@@ -213,6 +215,14 @@ class JustChatViewModel(
                     .onEach { messages ->
                         markIncomingMessagesAsRead(contact, messages)
                     }
+                val visibleMessages = if (localChatPrefs != null) {
+                    combine(baseMessages, localChatPrefs.state) { messages, snapshot ->
+                        snapshot.filterVisible(messages, contact.gmail)
+                    }
+                } else {
+                    baseMessages
+                }
+                visibleMessages
                     .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
                     .catch { error ->
                         val firestoreError = unwrapFirestoreError(error)
@@ -453,7 +463,15 @@ class JustChatViewModel(
         activeEmails.forEach { email ->
             if (presenceJobsByEmail.containsKey(email)) return@forEach
             presenceJobsByEmail[email] = viewModelScope.launch {
-                val directoryUser = userManager.searchUserByEmail(email).getOrNull() ?: return@launch
+                var directoryUser = userManager.searchUserByEmail(email).getOrNull()
+                if (directoryUser == null) {
+                    delay(10_000L)
+                    directoryUser = userManager.searchUserByEmail(email).getOrNull()
+                }
+                if (directoryUser == null) {
+                    presenceJobsByEmail.remove(email)
+                    return@launch
+                }
                 UserPresenceManager.observeUserOnlineStatus(directoryUser.uid)
                     .catch { error ->
                         if (error is CancellationException) throw error
@@ -498,6 +516,9 @@ class JustChatViewModel(
                         Log.w(TAG, "Delivery receipt stream failed for $email", error)
                     }
                     .collect { messages ->
+                        val visibleMessages = localChatPrefs?.state?.value
+                            ?.filterVisible(messages, email)
+                            ?: messages
                         val isChatOpen = _selectedContact.value?.gmail
                             ?.trim()
                             ?.equals(email, ignoreCase = true) == true
@@ -507,7 +528,7 @@ class JustChatViewModel(
                                 if (msg.id.isNotBlank()) notifiedMessageIds.add(msg.id)
                             }
                         } else if (!isChatOpen) {
-                            val newIncoming = messages.filter { msg ->
+                            val newIncoming = visibleMessages.filter { msg ->
                                 msg.senderId != "current_user" &&
                                     msg.status != MessageStatus.READ &&
                                     msg.id.isNotBlank() &&
@@ -532,7 +553,7 @@ class JustChatViewModel(
     }
 
     private fun User.withLivePresence(presenceMap: Map<String, Boolean>): User {
-        val liveOnline = presenceMap[gmail.trim().lowercase()] ?: return this
+        val liveOnline = presenceMap[gmail.trim().lowercase()] ?: false
         return copy(
             isOnline = liveOnline,
             lastSeenText = if (liveOnline) "Active now" else "Offline"
@@ -574,6 +595,71 @@ class JustChatViewModel(
             ).onFailure { error ->
                 _actionError.value = error.localizedMessage ?: "Unable to update reaction."
             }
+        }
+    }
+
+    fun deleteMessageForMe(messageId: String) {
+        localChatPrefs?.hideMessage(messageId)
+    }
+
+    fun clearChatForMe(contact: User) {
+        val currentMessages = (activeMessagesState.value as? UiState.Success)?.data.orEmpty()
+        val cutoffMillis = currentMessages.maxOfOrNull { it.timestamp } ?: System.currentTimeMillis()
+        localChatPrefs?.clearChat(contact.gmail, cutoffMillis)
+    }
+
+    fun deleteMessageForEveryone(
+        contact: User,
+        message: ChatMessage,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            repository.deleteSharedMessage(
+                currentUserId = currentUserId,
+                currentUserEmail = currentUserEmail(),
+                contactEmail = contact.gmail,
+                messageId = message.id
+            ).onSuccess {
+                localChatPrefs?.hideMessage(message.id)
+                onComplete?.invoke(true)
+            }.onFailure { error ->
+                _actionError.value = error.localizedMessage ?: "Unable to delete this message."
+                onComplete?.invoke(false)
+            }
+        }
+    }
+
+    fun deleteChatForEveryone(
+        contact: User,
+        onComplete: ((allRemoved: Boolean) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            repository.deleteSharedChat(
+                currentUserId = currentUserId,
+                currentUserEmail = currentUserEmail(),
+                contactEmail = contact.gmail
+            ).onSuccess { allRemoved ->
+                if (allRemoved) {
+                    clearChatForMe(contact)
+                }
+                onComplete?.invoke(allRemoved)
+            }.onFailure { error ->
+                _actionError.value = error.localizedMessage ?: "Unable to delete this chat."
+            }
+        }
+    }
+
+    fun deleteContact(contact: User) {
+        viewModelScope.launch {
+            repository.deleteContact(currentUserId, contact.id)
+                .onSuccess {
+                    if (_selectedContact.value?.id == contact.id) {
+                        _selectedContact.value = null
+                    }
+                }
+                .onFailure { error ->
+                    _actionError.value = error.localizedMessage ?: "Unable to remove contact."
+                }
         }
     }
 
