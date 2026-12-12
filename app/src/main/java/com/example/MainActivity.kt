@@ -51,6 +51,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AgoraCallController
 import com.example.data.CallSignaling
 import com.example.data.FirestoreChatRepository
+import com.example.data.LocalChatPrefs
 import com.example.data.UserManager
 import com.example.data.authStateFlow
 import com.example.data.signOutWithGoogle
@@ -235,6 +236,7 @@ private fun AuthenticatedJustChatContent(
                     agoraController = AgoraCallController(app.applicationContext),
                     currentUserId = firebaseUser.uid,
                     initialUser = firebaseUser,
+                    localChatPrefs = LocalChatPrefs(app.applicationContext, firebaseUser.uid),
                     onIncomingMessageAlert = { contact, message ->
                         JustChatNotifications.showIncomingMessageNotification(
                             context = app.applicationContext,
@@ -327,12 +329,17 @@ private fun AuthenticatedJustChatContent(
         pendingCallAction = null
     }
 
+    // Bluetooth headsets only work during calls once "Nearby devices" is allowed (Android 12+).
+    // It is requested once per app launch and never blocks the call if the user says no.
+    var bluetoothPermissionAsked by remember { mutableStateOf(false) }
     val ensurePermissionsAndRunCall: (CallType, () -> Unit) -> Unit = { type, onGranted ->
-        if (checkCallPermissions(context, type)) {
+        val askBluetooth = !bluetoothPermissionAsked && !hasBluetoothCallPermission(context)
+        if (checkCallPermissions(context, type) && !askBluetooth) {
             onGranted()
         } else {
             pendingCallAction = onGranted
-            permissionsLauncher.launch(requiredCallPermissions(type))
+            bluetoothPermissionAsked = true
+            permissionsLauncher.launch(requiredCallPermissions(type) + bluetoothCallPermissions())
         }
     }
 
@@ -406,6 +413,10 @@ private fun AuthenticatedJustChatContent(
                                 if (targetMsg != null) {
                                     viewModel.toggleReaction(contact, targetMsg, emoji)
                                 }
+                            },
+                            onDeleteForMe = { message -> viewModel.deleteMessageForMe(message) },
+                            onDeletePermanently = { message ->
+                                viewModel.deleteMessagePermanently(contact, message)
                             }
                         )
                     }
@@ -448,6 +459,7 @@ private fun AuthenticatedJustChatContent(
                         actionError = actionError,
                         onDismissActionError = { viewModel.clearActionError() },
                         onOpenChat = { contact -> viewModel.selectContact(contact) },
+                        onDeleteChat = { contact, permanent -> viewModel.deleteChat(contact, permanent) },
                         onStartCall = { contact, type ->
                             requestCallPermissionsAndStart(contact, type)
                         },
@@ -514,9 +526,22 @@ private fun requiredCallPermissions(type: CallType): Array<String> {
     }
 }
 
+private fun bluetoothCallPermissions(): Array<String> {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
+    } else {
+        emptyArray<String>()
+    }
+}
+
+private fun hasBluetoothCallPermission(context: Context): Boolean {
+    return bluetoothCallPermissions().all { permission ->
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+}
+
 private fun checkCallPermissions(context: Context, type: CallType): Boolean {
     return requiredCallPermissions(type).all { permission ->
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 }
-
