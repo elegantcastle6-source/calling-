@@ -7,8 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +46,6 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,15 +78,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.model.CallLogItem
 import com.example.model.CallType
 import com.example.model.User
@@ -129,14 +124,13 @@ fun MainDashboardScreen(
     onOpenSearchUser: () -> Unit = {},
     onSearchUserByEmail: (String) -> Unit = {},
     onClearUserSearch: () -> Unit = {},
-    onDeleteContact: ((User) -> Unit)? = null,
+    onDeleteChat: (User, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var selectedScreen by remember { mutableStateOf<Screen>(Screen.Chats) }
     var searchQuery by remember { mutableStateOf("") }
     var showAddContactDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
-    var contactToDelete by remember { mutableStateOf<User?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val items = remember { listOf(Screen.Chats, Screen.Calls) }
@@ -266,11 +260,7 @@ fun MainDashboardScreen(
                             onContactClick = onOpenChat,
                             onStartCall = onStartCall,
                             onAddContactClick = { showAddContactDialog = true },
-                            onLongClickContact = if (onDeleteContact != null) {
-                                { contact -> contactToDelete = contact }
-                            } else {
-                                null
-                            }
+                            onDeleteChat = onDeleteChat
                         )
                     }
 
@@ -318,42 +308,6 @@ fun MainDashboardScreen(
             onDismiss = { showSettingsDialog = false }
         )
     }
-
-    contactToDelete?.let { target ->
-        if (onDeleteContact != null) {
-            AlertDialog(
-                onDismissRequest = { contactToDelete = null },
-                title = {
-                    Text(stringResource(R.string.dialog_remove_contact_title, target.name))
-                },
-                text = {
-                    Text(stringResource(R.string.dialog_remove_contact_message))
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            onDeleteContact(target)
-                            contactToDelete = null
-                        },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        modifier = Modifier.testTag("confirm_remove_contact_button")
-                    ) {
-                        Text(stringResource(R.string.action_remove_chat))
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = { contactToDelete = null },
-                        modifier = Modifier.testTag("cancel_remove_contact_button")
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                }
-            )
-        }
-    }
 }
 
 @Composable
@@ -364,8 +318,20 @@ fun ChatListContent(
     onContactClick: (User) -> Unit = {},
     onStartCall: (User, CallType) -> Unit = { _, _ -> },
     onAddContactClick: () -> Unit = {},
-    onLongClickContact: ((User) -> Unit)? = null
+    onDeleteChat: (User, Boolean) -> Unit = { _, _ -> }
 ) {
+    var chatToDelete by remember { mutableStateOf<User?>(null) }
+    chatToDelete?.let { target ->
+        DeleteChatDialog(
+            contact = target,
+            onDismiss = { chatToDelete = null },
+            onDelete = { permanent ->
+                chatToDelete = null
+                onDeleteChat(target, permanent)
+            }
+        )
+    }
+
     val filteredContacts = remember(contacts, searchQuery) {
         if (searchQuery.isBlank()) {
             contacts
@@ -472,9 +438,9 @@ fun ChatListContent(
                 DashboardChatRow(
                     contact = contact,
                     onClick = { onContactClick(contact) },
+                    onLongClick = { chatToDelete = contact },
                     onAudioCall = { onStartCall(contact, CallType.AUDIO) },
-                    onVideoCall = { onStartCall(contact, CallType.VIDEO) },
-                    onLongClick = onLongClickContact?.let { { it(contact) } }
+                    onVideoCall = { onStartCall(contact, CallType.VIDEO) }
                 )
             }
         }
@@ -630,25 +596,12 @@ private fun DashboardChatRow(
     onClick: () -> Unit,
     onAudioCall: () -> Unit,
     onVideoCall: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: () -> Unit = {}
 ) {
-    val haptic = LocalHapticFeedback.current
-    val rowModifier = if (onLongClick != null) {
-        Modifier.combinedClickable(
-            onClick = onClick,
-            onLongClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onLongClick()
-            }
-        )
-    } else {
-        Modifier.clickable(onClick = onClick)
-    }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(rowModifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("chat_item_${contact.id}"),
         verticalAlignment = Alignment.CenterVertically
@@ -1002,4 +955,36 @@ private fun formatDashboardTime(timeMillis: Long): String {
         diff < 86_400_000 -> "${diff / 3_600_000}h ago"
         else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(timeMillis))
     }
+}
+
+
+@Composable
+private fun DeleteChatDialog(
+    contact: User,
+    onDismiss: () -> Unit,
+    onDelete: (permanent: Boolean) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete chat with ${contact.name}?") },
+        text = {
+            Column {
+                Text(
+                    "Delete for me removes this chat from your list and clears its messages on your account. " +
+                        "Delete permanently also erases the messages from the server so they cannot be restored."
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(
+                    onClick = { onDelete(false) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Delete for me") }
+                TextButton(
+                    onClick = { onDelete(true) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
