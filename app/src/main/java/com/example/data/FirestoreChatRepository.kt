@@ -276,8 +276,8 @@ class FirestoreChatRepository(
                 "gmail" to trimmedEmail,
                 "avatarColorHex" to assignedColor,
                 "statusMessage" to "Connected via Gmail",
-                "online" to false,
-                "lastSeenText" to "Offline",
+                "online" to true,
+                "lastSeenText" to "Active now",
                 "securityFingerprint" to fingerprint,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -291,8 +291,8 @@ class FirestoreChatRepository(
                     gmail = trimmedEmail,
                     avatarColorHex = assignedColor,
                     statusMessage = "Connected via Gmail",
-                    isOnline = false,
-                    lastSeenText = "Offline",
+                    isOnline = true,
+                    lastSeenText = "Active now",
                     securityFingerprint = fingerprint
                 )
             )
