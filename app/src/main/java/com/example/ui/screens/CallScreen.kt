@@ -12,6 +12,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,21 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlin.math.roundToInt
 import com.example.R
 import com.example.data.AgoraCallController
 import com.example.data.CallManager
@@ -121,8 +121,7 @@ fun CallScreen(
     onAttachLocalVideo: ((SurfaceView) -> Unit)? = null,
     onDetachLocalVideo: (() -> Unit)? = null,
     onAttachRemoteVideo: ((Int, SurfaceView) -> Unit)? = null,
-    onDetachRemoteVideo: ((Int) -> Unit)? = null,
-    isInPictureInPictureMode: Boolean = false
+    onDetachRemoteVideo: ((Int) -> Unit)? = null
 ) {
     var showEncryptionDialog by remember { mutableStateOf(false) }
     val remoteUid = callState.remoteUid
@@ -228,8 +227,7 @@ fun CallScreen(
                 )
             }
 
-            // Top bar: Minimize, E2EE badge & Speaker toggle (hidden in PiP)
-            if (!isInPictureInPictureMode) {
+            // Top bar: Minimize, E2EE badge & Speaker toggle
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -312,10 +310,8 @@ fun CallScreen(
                     Spacer(modifier = Modifier.size(48.dp))
                 }
             }
-            }
 
-            // Caller Info at top (hidden in PiP)
-            if (!isInPictureInPictureMode) {
+            // Caller Info at top
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
@@ -387,7 +383,6 @@ fun CallScreen(
                     }
                 }
             }
-            }
 
             // Center Avatar with subtle pulse when remote video is not active
             if (!isShowingRemoteVideo) {
@@ -414,12 +409,10 @@ fun CallScreen(
                 }
             }
 
-            // Self Video PiP when camera is enabled (expands full-screen in PiP if remote video is not active)
-            if (callState.isCameraOn && !(isInPictureInPictureMode && isShowingRemoteVideo)) {
-                val selfPreviewModifier = if (isInPictureInPictureMode && !isShowingRemoteVideo) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier
+            // Self Video PiP when camera is enabled
+            if (callState.isCameraOn) {
+                Box(
+                    modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
                         .padding(bottom = 148.dp, end = 20.dp)
@@ -428,8 +421,7 @@ fun CallScreen(
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                         .background(Color.Black)
-                }
-                Box(modifier = selfPreviewModifier) {
+                ) {
                     if (AgoraCallController.SUPPORTS_VIDEO &&
                         callState.isAgoraConfigured &&
                         onAttachLocalVideo != null
@@ -458,82 +450,77 @@ fun CallScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
-                    if (!isInPictureInPictureMode) {
-                        // Transparent layer above the video that handles dragging the self-view.
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(screenSize) {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
-                                        val moved = pipOffset + dragAmount
-                                        if (screenSize.width == 0 || screenSize.height == 0) {
-                                            pipOffset = moved
-                                        } else {
-                                            val pipW = 110.dp.toPx()
-                                            val pipH = 152.dp.toPx()
-                                            val endPad = 20.dp.toPx()
-                                            val bottomPad = 148.dp.toPx()
-                                            val topKeepClear = 96.dp.toPx()
-                                            val maxX = endPad
-                                            val minX = minOf(maxX, -(screenSize.width - pipW - endPad))
-                                            val maxY = bottomPad
-                                            val minY = minOf(
-                                                maxY,
-                                                -(screenSize.height - bottomPad - pipH) + topKeepClear
-                                            )
-                                            pipOffset = Offset(
-                                                moved.x.coerceIn(minX, maxX),
-                                                moved.y.coerceIn(minY, maxY)
-                                            )
-                                        }
+                    // Transparent layer above the video that handles dragging the self-view.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(screenSize) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val moved = pipOffset + dragAmount
+                                    if (screenSize.width == 0 || screenSize.height == 0) {
+                                        pipOffset = moved
+                                    } else {
+                                        val pipW = 110.dp.toPx()
+                                        val pipH = 152.dp.toPx()
+                                        val endPad = 20.dp.toPx()
+                                        val bottomPad = 148.dp.toPx()
+                                        val topKeepClear = 96.dp.toPx()
+                                        val maxX = endPad
+                                        val minX = minOf(maxX, -(screenSize.width - pipW - endPad))
+                                        val maxY = bottomPad
+                                        val minY = minOf(
+                                            maxY,
+                                            -(screenSize.height - bottomPad - pipH) + topKeepClear
+                                        )
+                                        pipOffset = Offset(
+                                            moved.x.coerceIn(minX, maxX),
+                                            moved.y.coerceIn(minY, maxY)
+                                        )
                                     }
                                 }
-                                .testTag("draggable_self_video_overlay")
+                            }
+                    )
+                    IconButton(
+                        onClick = onToggleCameraFacing,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .testTag("switch_camera_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cameraswitch,
+                            contentDescription = "Switch Camera",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
-                        IconButton(
-                            onClick = onToggleCameraFacing,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(4.dp)
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .testTag("switch_camera_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Cameraswitch,
-                                contentDescription = "Switch Camera",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     }
                 }
             }
 
-            // Call Control Buttons at bottom (hidden in PiP)
-            if (!isInPictureInPictureMode) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 44.dp)
-                ) {
-                    if (callState.status == CallStatus.INCOMING_RINGING) {
-                        IncomingCallActionRow(
-                            onDecline = onEndCall,
-                            onAnswer = onAnswerCall
-                        )
-                    } else {
-                        CallControlRow(
-                            isMuted = callState.isMuted,
-                            isCameraOn = callState.isCameraOn,
-                            onToggleMute = onToggleMute,
-                            onEndCall = onEndCall,
-                            onToggleCamera = onToggleCamera
-                        )
-                    }
+            // Call Control Buttons at bottom
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 44.dp)
+            ) {
+                if (callState.status == CallStatus.INCOMING_RINGING) {
+                    IncomingCallActionRow(
+                        onDecline = onEndCall,
+                        onAnswer = onAnswerCall
+                    )
+                } else {
+                    CallControlRow(
+                        isMuted = callState.isMuted,
+                        isCameraOn = callState.isCameraOn,
+                        onToggleMute = onToggleMute,
+                        onEndCall = onEndCall,
+                        onToggleCamera = onToggleCamera
+                    )
                 }
             }
         }
