@@ -273,8 +273,11 @@ class JustChatViewModel(
                 }
                 .collect { invites ->
                     if (_activeCall.value != null) return@collect
+                    val now = System.currentTimeMillis()
                     val incoming = invites.firstOrNull { invite ->
-                        dismissedInviteUpdatedAt[invite.chatRoomId] != invite.updatedAtMillis
+                        dismissedInviteUpdatedAt[invite.chatRoomId] != invite.updatedAtMillis &&
+                            // Ignore calls that started long ago (e.g. the caller's app was closed mid-call).
+                            now - invite.updatedAtMillis <= MAX_INCOMING_INVITE_AGE_MS
                     } ?: return@collect
                     presentIncomingSignaledCall(incoming)
                 }
@@ -1096,6 +1099,7 @@ class JustChatViewModel(
     private companion object {
         const val TAG = "JustChatViewModel"
         const val STOP_TIMEOUT_MS = 5000L
+        const val MAX_INCOMING_INVITE_AGE_MS = 120_000L
         const val MISSING_AGORA_NOTE =
             "Set AGORA_APP_ID in AI Studio Secrets to connect live Agora voice & video calls."
     }
