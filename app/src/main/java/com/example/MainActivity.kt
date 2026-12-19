@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.app.Activity
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -52,6 +53,8 @@ import com.example.data.AgoraCallController
 import com.example.data.CallSignaling
 import com.example.data.FirestoreChatRepository
 import com.example.data.LocalChatPrefs
+import com.example.data.PushNotifier
+import com.example.data.PushTokenRegistrar
 import com.example.data.UserManager
 import com.example.data.authStateFlow
 import com.example.data.signOutWithGoogle
@@ -65,6 +68,7 @@ import com.example.ui.screens.ChatDetailScreen
 import com.example.ui.screens.MainDashboardScreen
 import com.example.ui.screens.SearchUserScreen
 import com.example.ui.theme.MyApplicationTheme
+import com.example.utils.AppVisibility
 import com.example.utils.CallRingtonePlayer
 import com.example.utils.CallWakeHelper
 import com.example.utils.JustChatNotifications
@@ -132,6 +136,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         JustChatManager.startPresenceTracking()
+        AppVisibility.isForeground = true
+    }
+
+    override fun onStop() {
+        AppVisibility.isForeground = false
+        super.onStop()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -237,6 +247,7 @@ private fun AuthenticatedJustChatContent(
                     currentUserId = firebaseUser.uid,
                     initialUser = firebaseUser,
                     localChatPrefs = LocalChatPrefs(app.applicationContext, firebaseUser.uid),
+                    pushNotifier = PushNotifier(),
                     onIncomingMessageAlert = { contact, message ->
                         JustChatNotifications.showIncomingMessageNotification(
                             context = app.applicationContext,
@@ -251,7 +262,10 @@ private fun AuthenticatedJustChatContent(
                                 context = app.applicationContext,
                                 callerName = call.contact.name,
                                 callerEmail = call.contact.gmail,
-                                isVideo = call.callType == CallType.VIDEO
+                                isVideo = call.callType == CallType.VIDEO,
+                                // App open: the app rings itself (silent banner). App in background: ring + full screen.
+                                fullScreen = !AppVisibility.isForeground,
+                                silent = AppVisibility.isForeground
                             )
                         }
                     },
@@ -287,8 +301,32 @@ private fun AuthenticatedJustChatContent(
     val incomingRingingCallId = activeCall
         ?.takeIf { it.status == CallStatus.INCOMING_RINGING }
         ?.callId
+    // Register this phone for push notifications (calls and messages while the app is closed).
+    LaunchedEffect(firebaseUser.uid) {
+        val database = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+        PushTokenRegistrar.register(database, firebaseUser.uid)
+    }
+
+    // Show the call screen over the lock screen while a call is ringing or active.
+    val hasActiveCall = activeCall != null
+    DisposableEffect(hasActiveCall) {
+        val activity = context as? Activity
+        if (hasActiveCall && activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            activity.setShowWhenLocked(true)
+            activity.setTurnScreenOn(true)
+        }
+        onDispose {
+            if (hasActiveCall && activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                activity.setShowWhenLocked(false)
+                activity.setTurnScreenOn(false)
+            }
+        }
+    }
+
     DisposableEffect(incomingRingingCallId) {
         if (incomingRingingCallId != null) {
+            // Stop any ringing notification so the tune is played by exactly one source.
+            JustChatNotifications.cancelIncomingCallNotification(context)
             CallWakeHelper.wakeForIncomingCall(context) {
                 CallRingtonePlayer.startDefaultRingtone(context)
             }
