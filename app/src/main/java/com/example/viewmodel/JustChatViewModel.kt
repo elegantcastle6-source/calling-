@@ -12,6 +12,7 @@ import com.example.data.DirectoryUser
 import com.example.data.FirestoreChatRepository
 import com.example.data.LocalChatPrefs
 import com.example.data.LocalChatSnapshot
+import com.example.data.PushNotifier
 import com.example.data.UserManager
 import com.example.data.UserProfileDoc
 import com.example.data.unwrapFirestoreError
@@ -73,6 +74,7 @@ class JustChatViewModel(
     private val currentUserId: String,
     initialUser: FirebaseUser,
     private val localChatPrefs: LocalChatPrefs? = null,
+    private val pushNotifier: PushNotifier? = null,
     private val onIncomingMessageAlert: (User, ChatMessage) -> Unit = { _, _ -> },
     private val onIncomingCallAlert: (ActiveCallState) -> Unit = {},
     private val onCancelCallAlert: () -> Unit = {}
@@ -569,6 +571,9 @@ class JustChatViewModel(
                 text = text
             ).onFailure { error ->
                 _actionError.value = error.localizedMessage ?: "Unable to send message."
+            }.onSuccess {
+                // Push notification for the other person (works when their app is closed).
+                launch { pushNotifier?.notifyMessage(contact.gmail, currentUserDisplayName(), text) }
             }
         }
     }
@@ -780,6 +785,8 @@ class JustChatViewModel(
                 callType = type
             )
             inviteResult.onSuccess { invite ->
+                // Push notification so the callee's phone rings even if their app is closed.
+                launch { pushNotifier?.notifyCall(contact.gmail, myName, type) }
                 if (_activeCall.value?.callId == callId) {
                     activeInviteUpdatedAtMs = invite.updatedAtMillis
                     collectCallSignaling(
