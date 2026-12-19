@@ -1,0 +1,7 @@
+package com.example.utils
+
+/** True while the app's screen is visible. Used to avoid double alerts (push + in-app). */
+object AppVisibility {
+    @Volatile
+    var isForeground: Boolean = false
+}
