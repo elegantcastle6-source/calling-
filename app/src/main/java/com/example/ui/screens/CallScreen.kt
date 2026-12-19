@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -149,6 +154,13 @@ fun CallScreen(
     var screenSize by remember { mutableStateOf(IntSize.Zero) }
     var pipOffset by remember { mutableStateOf(Offset.Zero) }
 
+    // Video calls: tap the screen to hide the buttons (hang up, mute, speaker...), tap again to show them.
+    var controlsVisible by remember { mutableStateOf(true) }
+    val controlsCanHide =
+        callState.callType == CallType.VIDEO && callState.status == CallStatus.CONNECTED
+    val showControls = !controlsCanHide || controlsVisible
+    LaunchedEffect(callState.status) { controlsVisible = true }
+
     val statusText = when (callState.status) {
         CallStatus.DIALING -> "Calling..."
         CallStatus.INCOMING_RINGING -> if (callState.callType == CallType.VIDEO) {
@@ -227,10 +239,27 @@ fun CallScreen(
                 )
             }
 
+            // Tap anywhere on the video to hide or show the call buttons.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        if (controlsCanHide) controlsVisible = !controlsVisible
+                    }
+            )
+
             // Top bar: Minimize, E2EE badge & Speaker toggle
+            AnimatedVisibility(
+                visible = showControls,
+                modifier = Modifier.align(Alignment.TopCenter),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -309,6 +338,7 @@ fun CallScreen(
                 } else {
                     Spacer(modifier = Modifier.size(48.dp))
                 }
+            }
             }
 
             // Caller Info at top
@@ -501,10 +531,15 @@ fun CallScreen(
                 }
             }
 
-            // Call Control Buttons at bottom
+            // Call Control Buttons at bottom (tap the screen in a video call to hide or show them)
+            AnimatedVisibility(
+                visible = showControls,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 44.dp)
             ) {
@@ -522,6 +557,7 @@ fun CallScreen(
                         onToggleCamera = onToggleCamera
                     )
                 }
+            }
             }
         }
 
