@@ -100,8 +100,13 @@ object CallRingtonePlayer {
 
     @Synchronized
     fun startDefaultRingtone(context: Context) {
+        if (!CallRingtoneSettings.isRingtoneEnabled(context)) {
+            stopRingtone()
+            return
+        }
+        // Already ringing: never restart the tune. Restarting is what made it repeat only its first seconds.
+        if (isRinging && currentRingtone?.isPlaying == true) return
         stopRingtone()
-        if (!CallRingtoneSettings.isRingtoneEnabled(context)) return
 
         val appContext = context.applicationContext
         try {
