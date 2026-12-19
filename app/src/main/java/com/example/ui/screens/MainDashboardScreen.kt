@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.utils.DateLabels
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -949,12 +950,7 @@ private fun DashboardSettingsDialog(
 
 private fun formatDashboardTime(timeMillis: Long): String {
     val diff = System.currentTimeMillis() - timeMillis
-    return when {
-        diff < 60_000 -> "Just now"
-        diff < 3_600_000 -> "${diff / 60_000}m ago"
-        diff < 86_400_000 -> "${diff / 3_600_000}h ago"
-        else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(timeMillis))
-    }
+    return if (diff in 0..59_999) "Just now" else DateLabels.dateTimeLabel(timeMillis)
 }
 
 
