@@ -1,6 +1,7 @@
 package com.example.utils
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -19,8 +20,12 @@ import com.example.R
 
 object JustChatNotifications {
     const val CHANNEL_MESSAGES = "just_chat_messages_high"
-    const val CHANNEL_CALLS = "just_chat_calls_high"
-    const val CHANNEL_ACTIVE_CALL = "just_chat_active_call"
+    // Rings with the device ringtone (used when the app is in the background or the phone is locked).
+    const val CHANNEL_CALLS = "just_chat_calls_ringing_v2"
+    // No sound: used while the app is open, because the app plays the ringtone itself.
+    const val CHANNEL_CALLS_SILENT = "just_chat_calls_silent"
+    private const val LEGACY_CHANNEL_CALLS = "just_chat_calls_high"
+    private const val INCOMING_CALL_TIMEOUT_MS = 45_000L
     const val EXTRA_CONTACT_EMAIL = "extra_contact_email"
 
     private const val CALL_NOTIFICATION_ID = 9001
@@ -53,21 +58,23 @@ object JustChatNotifications {
                     .build()
             )
             enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
-        val activeCallChannel = NotificationChannel(
-            CHANNEL_ACTIVE_CALL,
-            appContext.getString(R.string.notification_channel_active_call_name),
-            NotificationManager.IMPORTANCE_LOW
+        val silentCallChannel = NotificationChannel(
+            CHANNEL_CALLS_SILENT,
+            "Incoming calls (app open)",
+            NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = appContext.getString(R.string.notification_channel_active_call_desc)
             setSound(null, null)
             enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_CALLS)
         manager.createNotificationChannel(messageChannel)
         manager.createNotificationChannel(callChannel)
-        manager.createNotificationChannel(activeCallChannel)
+        manager.createNotificationChannel(silentCallChannel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -132,7 +139,8 @@ object JustChatNotifications {
         callerName: String,
         callerEmail: String,
         isVideo: Boolean,
-        fullScreen: Boolean = false
+        fullScreen: Boolean = false,
+        silent: Boolean = false
     ) {
         val appContext = context.applicationContext
         if (!hasNotificationPermission(appContext)) return
@@ -155,27 +163,35 @@ object JustChatNotifications {
             appContext.getString(R.string.notification_incoming_voice_call)
         }
 
-        val builder = NotificationCompat.Builder(appContext, CHANNEL_CALLS)
+        val builder = NotificationCompat.Builder(
+            appContext,
+            if (silent) CHANNEL_CALLS_SILENT else CHANNEL_CALLS
+        )
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(title)
             .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
             .setAutoCancel(false)
+            .setTimeoutAfter(INCOMING_CALL_TIMEOUT_MS)
             .setContentIntent(contentIntent)
 
         if (fullScreen && canUseFullScreenIntent(appContext)) {
             builder.setFullScreenIntent(contentIntent, true)
         }
 
-        // Avoid double-ringing when CallRingtonePlayer is active or ringtone is muted in Settings
-        if (CallRingtonePlayer.isCurrentlyRinging() || !CallRingtoneSettings.isRingtoneEnabled(appContext)) {
-            builder.setSilent(true)
+        val notification = builder.build()
+        if (!silent) {
+            // Keep the channel ringtone repeating until the call is answered, declined or times out.
+            notification.flags = notification.flags or Notification.FLAG_INSISTENT
         }
 
-        NotificationManagerCompat.from(appContext).notify(CALL_NOTIFICATION_ID, builder.build())
+        val manager = NotificationManagerCompat.from(appContext)
+        // Always start from a clean slate so an old looping sound can never overlap the new one.
+        manager.cancel(CALL_NOTIFICATION_ID)
+        manager.notify(CALL_NOTIFICATION_ID, notification)
     }
 
     private fun canUseFullScreenIntent(context: Context): Boolean {
