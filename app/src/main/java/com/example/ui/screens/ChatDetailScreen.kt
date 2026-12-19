@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.utils.DateLabels
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -317,14 +319,21 @@ fun ChatDetailScreen(
                     }
                 }
             } else {
-                items(messages, key = { it.id }) { message ->
+                itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
                     val isMe = message.senderId == "current_user"
-                    TextMessageBubble(
-                        message = message,
-                        isMe = isMe,
-                        onReactionClick = { emoji -> onToggleReaction(message.id, emoji) },
-                        onLongClick = { messageToDelete = message }
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (index == 0 ||
+                            !DateLabels.isSameDay(messages[index - 1].timestamp, message.timestamp)
+                        ) {
+                            DateSeparator(label = DateLabels.dayLabel(message.timestamp))
+                        }
+                        TextMessageBubble(
+                            message = message,
+                            isMe = isMe,
+                            onReactionClick = { emoji -> onToggleReaction(message.id, emoji) },
+                            onLongClick = { messageToDelete = message }
+                        )
+                    }
                 }
             }
         }
@@ -632,6 +641,28 @@ private fun DeleteMessageDialog(
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+@Composable
+private fun DateSeparator(label: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+    }
 }
 
 private fun formatTimestamp(timeMillis: Long): String {
